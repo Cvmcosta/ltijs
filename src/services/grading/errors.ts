@@ -11,3 +11,9 @@ export class AssignmentAndGradesNotAvailableError extends LtijsError {
     super('ASSIGNMENT_AND_GRADES_NOT_AVAILABLE')
   }
 }
+
+export class MissingLineItemScopeError extends LtijsError {
+  constructor() {
+    super('MISSING_LINEITEM_SCOPE')
+  }
+}
