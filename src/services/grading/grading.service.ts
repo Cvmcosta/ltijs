@@ -23,7 +23,11 @@ import {
   ScoreSchema,
 } from '#services/grading/grading.schemas'
 import { buildLineItem, buildLineItems, buildScore, buildScores } from '#services/grading/grading.serializer'
-import { AssignmentAndGradesNotAvailableError, MissingLineItemsEndpointError } from '#services/grading/errors'
+import {
+  AssignmentAndGradesNotAvailableError,
+  MissingLineItemScopeError,
+  MissingLineItemsEndpointError,
+} from '#services/grading/errors'
 import { MissingOrInvalidResourceLinkIdError } from '#shared/errors'
 import type {
   GetLineItemsOptions,
@@ -81,7 +85,7 @@ export class Grading {
     const url = options?.url ?? this.resolveLineItemsEndpoint(idToken)
     const query = options?.url !== undefined ? undefined : this.buildLineItemsQuery(idToken, options)
 
-    const accessToken = await this.accessTokenManager.getAccessToken(platform, AGS_LINEITEM_READONLY_SCOPE)
+    const accessToken = await this.accessTokenManager.getAccessToken(platform, this.resolveLineItemReadScope(idToken))
     const { lineItems, links } = await this.fetchLineItemsPage(url, query, accessToken)
 
     return buildLineItems({ lineItems: this.filterLineItems(lineItems, options), ...this.buildPaginationLinks(links) })
@@ -111,10 +115,10 @@ export class Grading {
   public async getLineItemById(lineItemId: string): Promise<LineItem> {
     this.ensureServiceAvailability()
     const validatedLineItemId = validate<string>(LineItemIdSchema, lineItemId)
-    const { platform } = this.launchContext
+    const { platform, rawIdToken: idToken } = this.launchContext
     this.logger.debug(this.LOG_COMPONENT, `Attempting to retrieve line item: ${validatedLineItemId}`)
 
-    const accessToken = await this.accessTokenManager.getAccessToken(platform, AGS_LINEITEM_READONLY_SCOPE)
+    const accessToken = await this.accessTokenManager.getAccessToken(platform, this.resolveLineItemReadScope(idToken))
     return await this.fetchLineItemById(validatedLineItemId, accessToken)
   }
 
@@ -164,7 +168,7 @@ export class Grading {
 
     const built: Score = { ...validatedScore }
     const needsScoreMaximum = built.scoreGiven !== undefined && built.scoreMaximum === undefined
-    const scope = needsScoreMaximum ? `${AGS_SCORE_SCOPE} ${AGS_LINEITEM_READONLY_SCOPE}` : AGS_SCORE_SCOPE
+    const scope = needsScoreMaximum ? `${AGS_SCORE_SCOPE} ${this.resolveLineItemReadScope(idToken)}` : AGS_SCORE_SCOPE
     const accessToken = await this.accessTokenManager.getAccessToken(platform, scope)
 
     if (needsScoreMaximum) {
@@ -184,13 +188,10 @@ export class Grading {
   public async getScores(lineItemId: string, options?: GetScoresOptions): Promise<GetScoresResult> {
     this.ensureServiceAvailability()
     const validatedLineItemId = validate<string>(LineItemIdSchema, lineItemId)
-    const { platform } = this.launchContext
+    const { platform, rawIdToken: idToken } = this.launchContext
     this.logger.debug(this.LOG_COMPONENT, `Attempting to retrieve scores for line item: ${validatedLineItemId}`)
 
-    const accessToken = await this.accessTokenManager.getAccessToken(
-      platform,
-      `${AGS_LINEITEM_READONLY_SCOPE} ${AGS_RESULT_READONLY_SCOPE}`,
-    )
+    const accessToken = await this.accessTokenManager.getAccessToken(platform, this.resolveGetScoresScope(idToken))
 
     const url = options?.url ?? this.appendPathSegment(validatedLineItemId, 'results')
     const query = options?.url !== undefined ? undefined : this.buildScoresQuery(options)
@@ -274,6 +275,28 @@ export class Grading {
     const endpoint = idToken[IdTokenClaim.Endpoint]?.lineitems
     if (endpoint === undefined) throw new MissingLineItemsEndpointError()
     return endpoint
+  }
+
+  private resolveLineItemReadScope(idToken: IdTokenRecord): string {
+    const scopes = idToken[IdTokenClaim.Endpoint]?.scope
+    if (scopes === undefined || scopes.includes(AGS_LINEITEM_READONLY_SCOPE)) {
+      return AGS_LINEITEM_READONLY_SCOPE
+    }
+    if (scopes.includes(AGS_LINEITEM_SCOPE)) {
+      return AGS_LINEITEM_SCOPE
+    }
+    throw new MissingLineItemScopeError()
+  }
+
+  private resolveGetScoresScope(idToken: IdTokenRecord): string {
+    const scopes = idToken[IdTokenClaim.Endpoint]?.scope
+    if (scopes === undefined || scopes.includes(AGS_LINEITEM_READONLY_SCOPE)) {
+      return `${AGS_LINEITEM_READONLY_SCOPE} ${AGS_RESULT_READONLY_SCOPE}`
+    }
+    if (scopes.includes(AGS_LINEITEM_SCOPE)) {
+      return `${AGS_LINEITEM_SCOPE} ${AGS_RESULT_READONLY_SCOPE}`
+    }
+    return AGS_RESULT_READONLY_SCOPE
   }
 
   // Some platforms (e.g. Moodle) return a line item URL that already carries its own query string

@@ -1,4 +1,10 @@
 import crypto from 'node:crypto'
+import {
+  AGS_LINEITEM_READONLY_SCOPE,
+  AGS_LINEITEM_SCOPE,
+  AGS_RESULT_READONLY_SCOPE,
+  AGS_SCORE_SCOPE,
+} from '#shared/lti-scopes.constants'
 import { MissingOrInvalidResourceLinkIdError } from '#shared/errors'
 import { Grading } from '#services/grading/grading.service'
 import { AccessTokenManager } from '#services/access-token-manager/access-token-manager.service'
@@ -262,6 +268,79 @@ describe('Grading.getLineItems()', () => {
       MissingOrInvalidResourceLinkIdError,
     )
   })
+
+  it('requests the lineitem scope when the platform only announces lineitem without lineitem.readonly', async () => {
+    const fetchSpy = mockFetchRoutes({
+      [TOKEN_URL]: { body: tokenResponse },
+      'http://localhost/moodle/lineitems': { body: [lineItem] },
+    })
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_LINEITEM_SCOPE],
+      },
+    })
+
+    const result = await grading.getLineItems()
+
+    expect(result.lineItems).toEqual([lineItem])
+    const tokenCall = fetchSpy.mock.calls.find(([url]) => url === TOKEN_URL)
+    const body = tokenCall?.[1]?.body as URLSearchParams
+    expect(body.get('scope')).toBe(AGS_LINEITEM_SCOPE)
+  })
+
+  it('requests the lineitem.readonly scope when the platform only announces lineitem.readonly', async () => {
+    const fetchSpy = mockFetchRoutes({
+      [TOKEN_URL]: { body: tokenResponse },
+      'http://localhost/moodle/lineitems': { body: [lineItem] },
+    })
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_LINEITEM_READONLY_SCOPE],
+      },
+    })
+
+    await grading.getLineItems()
+
+    const tokenCall = fetchSpy.mock.calls.find(([url]) => url === TOKEN_URL)
+    const body = tokenCall?.[1]?.body as URLSearchParams
+    expect(body.get('scope')).toBe(AGS_LINEITEM_READONLY_SCOPE)
+  })
+
+  it('prefers the lineitem.readonly scope when the platform announces both lineitem and lineitem.readonly', async () => {
+    const fetchSpy = mockFetchRoutes({
+      [TOKEN_URL]: { body: tokenResponse },
+      'http://localhost/moodle/lineitems': { body: [lineItem] },
+    })
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_LINEITEM_SCOPE, AGS_LINEITEM_READONLY_SCOPE],
+      },
+    })
+
+    await grading.getLineItems()
+
+    const tokenCall = fetchSpy.mock.calls.find(([url]) => url === TOKEN_URL)
+    const body = tokenCall?.[1]?.body as URLSearchParams
+    expect(body.get('scope')).toBe(AGS_LINEITEM_READONLY_SCOPE)
+  })
+
+  it('throws MISSING_LINEITEM_SCOPE when the platform announces scopes without lineitem or lineitem.readonly', async () => {
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_SCORE_SCOPE],
+      },
+    })
+
+    await expect(grading.getLineItems()).rejects.toThrow('MISSING_LINEITEM_SCOPE')
+  })
 })
 
 describe('Grading.createLineItem()', () => {
@@ -326,6 +405,68 @@ describe('Grading.getLineItemById()', () => {
     const grading = buildService()
 
     await expect(grading.getLineItemById(lineItem.id)).resolves.toEqual(lineItem)
+  })
+
+  it('requests the lineitem scope when the platform only announces lineitem without lineitem.readonly', async () => {
+    const fetchSpy = mockFetchRoutes({ [TOKEN_URL]: { body: tokenResponse }, [lineItem.id]: { body: lineItem } })
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_LINEITEM_SCOPE],
+      },
+    })
+
+    await expect(grading.getLineItemById(lineItem.id)).resolves.toEqual(lineItem)
+    const tokenCall = fetchSpy.mock.calls.find(([url]) => url === TOKEN_URL)
+    const body = tokenCall?.[1]?.body as URLSearchParams
+    expect(body.get('scope')).toBe(AGS_LINEITEM_SCOPE)
+  })
+
+  it('requests the lineitem.readonly scope when the platform only announces lineitem.readonly', async () => {
+    const fetchSpy = mockFetchRoutes({ [TOKEN_URL]: { body: tokenResponse }, [lineItem.id]: { body: lineItem } })
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_LINEITEM_READONLY_SCOPE],
+      },
+    })
+
+    await grading.getLineItemById(lineItem.id)
+
+    const tokenCall = fetchSpy.mock.calls.find(([url]) => url === TOKEN_URL)
+    const body = tokenCall?.[1]?.body as URLSearchParams
+    expect(body.get('scope')).toBe(AGS_LINEITEM_READONLY_SCOPE)
+  })
+
+  it('prefers the lineitem.readonly scope when the platform announces both lineitem and lineitem.readonly', async () => {
+    const fetchSpy = mockFetchRoutes({ [TOKEN_URL]: { body: tokenResponse }, [lineItem.id]: { body: lineItem } })
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_LINEITEM_SCOPE, AGS_LINEITEM_READONLY_SCOPE],
+      },
+    })
+
+    await grading.getLineItemById(lineItem.id)
+
+    const tokenCall = fetchSpy.mock.calls.find(([url]) => url === TOKEN_URL)
+    const body = tokenCall?.[1]?.body as URLSearchParams
+    expect(body.get('scope')).toBe(AGS_LINEITEM_READONLY_SCOPE)
+  })
+
+  it('throws MISSING_LINEITEM_SCOPE when the platform announces scopes without lineitem or lineitem.readonly', async () => {
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_SCORE_SCOPE],
+      },
+    })
+
+    await expect(grading.getLineItemById(lineItem.id)).rejects.toThrow('MISSING_LINEITEM_SCOPE')
   })
 })
 
@@ -486,6 +627,40 @@ describe('Grading.submitScore()', () => {
     )
   })
 
+  it('uses the lineitem scope when backfilling scoreMaximum and the platform only announces lineitem', async () => {
+    const fetchSpy = mockFetchRoutes({
+      [TOKEN_URL]: { body: tokenResponse },
+      [lineItem.id]: { body: lineItem },
+      [`${lineItem.id}/scores`]: { body: {} },
+    })
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_SCORE_SCOPE, AGS_LINEITEM_SCOPE],
+      },
+    })
+
+    await grading.submitScore(lineItem.id, { scoreGiven: 10 })
+
+    const tokenCalls = fetchSpy.mock.calls.filter(([url]) => url === TOKEN_URL)
+    expect(tokenCalls).toHaveLength(1)
+    const body = tokenCalls[0][1]?.body as URLSearchParams
+    expect(body.get('scope')).toBe(`${AGS_SCORE_SCOPE} ${AGS_LINEITEM_SCOPE}`)
+  })
+
+  it('throws MISSING_LINEITEM_SCOPE when backfilling scoreMaximum and the platform announces neither lineitem scope', async () => {
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_SCORE_SCOPE],
+      },
+    })
+
+    await expect(grading.submitScore(lineItem.id, { scoreGiven: 10 })).rejects.toThrow('MISSING_LINEITEM_SCOPE')
+  })
+
   it('backfills scoreMaximum when scoreGiven is exactly 0 (not just truthy)', async () => {
     mockFetchRoutes({
       [TOKEN_URL]: { body: tokenResponse },
@@ -582,5 +757,45 @@ describe('Grading.getScores()', () => {
       (url as string).startsWith('http://localhost/moodle/lineitems/1/results'),
     )
     expect(resultsCall?.[0]).toBe('http://localhost/moodle/lineitems/1/results?type_id=5&user_id=user-1&limit=2')
+  })
+
+  it('uses the lineitem scope alongside result.readonly when the platform only announces lineitem', async () => {
+    const fetchSpy = mockFetchRoutes({
+      [TOKEN_URL]: { body: tokenResponse },
+      [`${lineItem.id}/results`]: { body: [] },
+    })
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_LINEITEM_SCOPE, AGS_RESULT_READONLY_SCOPE],
+      },
+    })
+
+    await grading.getScores(lineItem.id)
+
+    const tokenCall = fetchSpy.mock.calls.find(([url]) => url === TOKEN_URL)
+    const body = tokenCall?.[1]?.body as URLSearchParams
+    expect(body.get('scope')).toBe(`${AGS_LINEITEM_SCOPE} ${AGS_RESULT_READONLY_SCOPE}`)
+  })
+
+  it('requests only result.readonly when the platform announces neither lineitem scope', async () => {
+    const fetchSpy = mockFetchRoutes({
+      [TOKEN_URL]: { body: tokenResponse },
+      [`${lineItem.id}/results`]: { body: [] },
+    })
+    const grading = buildService(basePlatform, {
+      ...baseIdToken,
+      [IdTokenClaim.Endpoint]: {
+        lineitems: 'http://localhost/moodle/lineitems',
+        scope: [AGS_RESULT_READONLY_SCOPE],
+      },
+    })
+
+    await grading.getScores(lineItem.id)
+
+    const tokenCall = fetchSpy.mock.calls.find(([url]) => url === TOKEN_URL)
+    const body = tokenCall?.[1]?.body as URLSearchParams
+    expect(body.get('scope')).toBe(AGS_RESULT_READONLY_SCOPE)
   })
 })
