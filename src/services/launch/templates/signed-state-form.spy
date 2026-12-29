@@ -21,7 +21,9 @@
     document.getElementById('ltijs_id_token').value = data.idToken;
     document.getElementById('ltijs_state').value = data.state;
     document.getElementById('ltijs_recovered_state').value = recoveredState;
-    localStorage.removeItem(localStorageKey);
+    try {
+      localStorage.removeItem(localStorageKey);
+    } catch (error) {} // blocked storage throws on any access, and must not stop the form from submitting
     document.getElementById('ltijs_launch').submit();
   }
 
