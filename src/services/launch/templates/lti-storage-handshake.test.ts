@@ -253,6 +253,36 @@ describe('signed-state-form.spy', () => {
     )
   })
 
+  // A browser that blocks third-party storage throws on reading `window.localStorage` itself, not just on
+  // the calls made through it.
+  it('submits the postMessage-recovered state when any access to localStorage throws', async () => {
+    const html = render({
+      storageTarget: '_parent',
+      platformLoginOrigin: 'https://platform.example.com',
+    })
+    renderIntoDocument(html)
+    const submit = jest.fn()
+    ;(document.getElementById('ltijs_launch') as HTMLFormElement).submit = submit
+    installFakePlatform(payload => ({
+      subject: 'lti.get_data.response',
+      message_id: payload.message_id,
+      key: payload.key,
+      value: 'recovered-via-postmessage',
+    }))
+    const localStorageSpy = jest.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Access is denied for this document.', 'SecurityError')
+    })
+
+    runScript(html)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    localStorageSpy.mockRestore() // before afterEach, which clears localStorage
+
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect((document.getElementById('ltijs_recovered_state') as HTMLInputElement).value).toBe(
+      'recovered-via-postmessage',
+    )
+  })
+
   it('logs and submits anyway (letting the server raise) when localStorage is empty and no storageTarget is available', () => {
     const html = render()
     renderIntoDocument(html)
